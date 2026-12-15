@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sammoy 020 — boks holati</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9f1f3;--ink:#0d2a33;--mute:#5b7480;--card:#fff;--free:#1c9a55;--busy:#e39a0b;--off:#b3412f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Sora,system-ui,sans-serif;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:28px 18px 40px}
+h1{font-size:15px;font-weight:600;margin:0 0 18px;color:var(--mute)}
+.hero{font-size:clamp(44px,15vw,72px);font-weight:800;line-height:1;margin:0}
+.hero small{display:block;font-size:18px;font-weight:600;color:var(--mute);margin-top:8px}
+.bays{display:grid;gap:12px;margin:26px 0}
+.bay{background:var(--card);border-radius:14px;padding:16px 18px;display:flex;justify-content:space-between;align-items:center;border-left:8px solid var(--free)}
+.bay.busy{border-left-color:var(--busy)}
+.bay b{font-size:20px}
+.bay span{display:block;font-size:14px;color:var(--mute);margin-top:2px}
+.time{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stats div{padding:4px 0;border-top:2px solid var(--ink)}
+.stats strong{display:block;font-size:24px;margin-top:6px}
+.stats span{font-size:13px;color:var(--mute)}
+#note{margin-top:26px;font-size:13px;color:var(--mute)}
+#note.err{color:var(--off)}
+</style>
+</head>
+<body>
+<main>
+<h1>Sammoy 020 avtomoyka</h1>
+<p class="hero" id="hero">…<small id="sub">Yuklanmoqda</small></p>
+<section class="bays" id="bays" aria-live="polite"></section>
+<section class="stats">
+<div><span>Oʻrtacha yuvish</span><strong id="avg">—</strong></div>
+<div><span>Bugun yuvilgan</span><strong id="cnt">—</strong></div>
+</section>
+<p id="note"></p>
+</main>
+<script>
+const URL_ = "https://mzyefhndpucybpdssgvu.supabase.co";
+const KEY = "sb_publishable_LOCh84EDdzmdjFBDFuXnVg_ov-S06YV";
+const N = 2;               // boks soni
+const STALE = 12 * 3600e3; // 12 soatdan eski ochiq yozuv eskirgan hisoblanadi
+let active = [], done = [], ok = false, lastOk = 0;
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+
+async function load() {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  const q = `select=box,entry_time,exit_time,duration_min&or=(exit_time.is.null,entry_time.gte.${d.getTime()})&order=entry_time.desc`;
+  try {
+    const r = await fetch(`${URL_}/rest/v1/box_status?${q}`, { headers: { apikey: KEY, Authorization: "Bearer " + KEY } });
+    if (!r.ok) throw new Error(r.status);
+    const rows = await r.json(), now = Date.now(), seen = new Set();
+    active = rows.filter(w => w.exit_time == null && w.box < N && now - w.entry_time < STALE)
+      .filter(w => !seen.has(w.box) && seen.add(w.box));
+    done = rows.filter(w => w.exit_time != null);
+    ok = true; lastOk = now;
+  } catch (e) { ok = false; }
+  draw();
+}
+
+function draw() {
+  const now = Date.now(), busy = new Set(active.map(w => w.box));
+  const free = N - busy.size;
+  $("hero").firstChild.textContent = free;
+  $("sub").textContent = free === 1 && N > 1 ? "ta boks boʻsh" : free === 0 ? "boks boʻsh emas" : "ta boks boʻsh";
+  $("bays").innerHTML = "";
+  for (let i = 0; i < N; i++) {
+    const w = active.find(x => x.box === i), el = document.createElement("div");
+    el.className = "bay" + (w ? " busy" : "");
+    const left = document.createElement("div"), b = document.createElement("b"), s = document.createElement("span");
+    b.textContent = (i + 1) + "-boks"; s.textContent = w ? "Yuvilmoqda" : "Boʻsh";
+    left.append(b, s); el.append(left);
+    if (w) {
+      const t = document.createElement("div"), sec = Math.max(0, Math.floor((now - w.entry_time) / 1000));
+      t.className = "time"; t.textContent = pad(Math.floor(sec / 60)) + ":" + pad(sec % 60); el.append(t);
+    }
+    $("bays").append(el);
+  }
+  const ds = done.map(w => w.duration_min).filter(m => m >= 1 && m <= 180);
+  $("avg").textContent = ds.length ? Math.round(ds.reduce((a, b) => a + b, 0) / ds.length) + " daq" : "—";
+  $("cnt").textContent = ok || lastOk ? done.length + " ta" : "—";
+  const n = $("note");
+  if (ok) { n.className = ""; n.textContent = "Yangilandi: " + new Date(lastOk).toLocaleTimeString("uz-UZ", { hour: "2-digit", minute: "2-digit" }) + ". Sahifa oʻzi yangilanadi."; }
+  else { n.className = "err"; n.textContent = "Aloqa yoʻq. Holat eskirgan boʻlishi mumkin, qayta urinilmoqda."; }
+}
+
+load(); setInterval(load, 10000); setInterval(draw, 1000);
+</script>
+</body>
+</html>
